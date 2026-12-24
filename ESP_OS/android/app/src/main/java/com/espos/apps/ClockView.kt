@@ -19,11 +19,11 @@ class ClockView(
     accent: Int
 ) : LinearLayout(context) {
     private val handler = Handler(Looper.getMainLooper())
-    private val timeView: TextView
-    private val dateView: TextView
-    private val swView: TextView
-    private val timerView: TextView
-    private val alarmStatus: TextView
+    private lateinit var timeView: TextView
+    private lateinit var dateView: TextView
+    private lateinit var swView: TextView
+    private lateinit var timerView: TextView
+    private lateinit var alarmStatus: TextView
 
     private var swRunning = false
     private var swSeconds = 0

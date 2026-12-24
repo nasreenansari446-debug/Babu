@@ -18,8 +18,8 @@ class NetworkManagerView(
     private val scope: CoroutineScope,
     accent: Int
 ) : LinearLayout(context) {
-    private val statusLabel: TextView
-    private val testOutput: TextView
+    private lateinit var statusLabel: TextView
+    private lateinit var testOutput: TextView
 
     init {
         orientation = VERTICAL
