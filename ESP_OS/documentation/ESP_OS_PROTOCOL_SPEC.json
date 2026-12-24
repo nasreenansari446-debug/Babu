@@ -1,0 +1,634 @@
+{
+  "name": "ESP OS 1.0 Shared Communication Protocol",
+  "constants": {
+    "protocolVersion": "1.0",
+    "maxFrameBytes": 512,
+    "delimiter": "\\n (0x0A LF)",
+    "defaultBaud": 115200,
+    "fallbackBauds": [
+      57600,
+      38400,
+      9600
+    ],
+    "defaultApSsid": "ESP_OS_8266",
+    "defaultApIp": "192.168.4.1",
+    "defaultTcpPort": 5000,
+    "requestTimeoutMs": 3000,
+    "fileTransferTimeoutMs": 5000,
+    "keepaliveIntervalMs": 5000,
+    "maxFileBytes": 32768,
+    "maxChunkRawBytes": 240,
+    "maxPathLength": 63,
+    "maxSingleClient": 1
+  },
+  "error_codes": [
+    {
+      "code": "E_FRAME_TOO_LARGE",
+      "meaning": "Incoming line exceeded 512 UTF-8 bytes.",
+      "recovery": "Wait for next LF delimiter and send a smaller chunk/frame."
+    },
+    {
+      "code": "E_BAD_JSON",
+      "meaning": "Malformed JSON or missing required fields (t, id, c).",
+      "recovery": "Validate frame syntax and UTF-8 encoding before sending."
+    },
+    {
+      "code": "E_UNKNOWN_CMD",
+      "meaning": "Command not in the v1.0 whitelist.",
+      "recovery": "Query HELP to inspect supported commands."
+    },
+    {
+      "code": "E_INVALID_PARAM",
+      "meaning": "Parameter missing, wrong type, or out of allowed bounds.",
+      "recovery": "Check integer ranges, Base64 chunk size (<= 240 B raw), and fields."
+    },
+    {
+      "code": "E_PATH_DENIED",
+      "meaning": "Path escaped allowed roots, used \"..\", or exceeded 63 chars.",
+      "recovery": "Use normalized paths under /system, /data, or /logs."
+    },
+    {
+      "code": "E_FS_UNAVAILABLE",
+      "meaning": "LittleFS failed to mount at boot or is offline.",
+      "recovery": "Verify 4 MB flash partition includes an FS region."
+    },
+    {
+      "code": "E_NOT_FOUND",
+      "meaning": "Target file or directory does not exist.",
+      "recovery": "Run FS_LIST on the parent directory first."
+    },
+    {
+      "code": "E_STORAGE_FULL",
+      "meaning": "Insufficient LittleFS free bytes or file exceeds 32 KB limit.",
+      "recovery": "Delete unused files in /data or /logs."
+    },
+    {
+      "code": "E_IO",
+      "meaning": "Low-level LittleFS open/read/write/rename failure.",
+      "recovery": "Retry once; inspect STORAGE info and restart if persistent."
+    },
+    {
+      "code": "E_BUSY",
+      "meaning": "Another transport or client already holds the session lock.",
+      "recovery": "Disconnect the second client or wait for file transfer end."
+    },
+    {
+      "code": "E_LOW_MEMORY",
+      "meaning": "ESP8266 free heap dropped below 8192 bytes safety floor.",
+      "recovery": "Abort transfer, close extra sockets, or issue RESTART."
+    }
+  ],
+  "commands": [
+    {
+      "name": "PING",
+      "category": "System",
+      "summary": "Lightweight connectivity heartbeat returning controller uptime and active transport.",
+      "maxRequestBytes": 64,
+      "maxResponseBytes": 128,
+      "requiresFs": false,
+      "exampleRequest": {
+        "t": "cmd",
+        "id": 1,
+        "c": "PING"
+      },
+      "exampleResponse": {
+        "t": "res",
+        "id": 1,
+        "ok": true,
+        "d": {
+          "pong": true,
+          "up": 142,
+          "via": "wifi"
+        }
+      },
+      "validationRules": [
+        "No extra parameters accepted",
+        "id must be unsigned integer >= 1"
+      ],
+      "possibleErrors": [
+        "E_BAD_JSON",
+        "E_FRAME_TOO_LARGE"
+      ]
+    },
+    {
+      "name": "HELP",
+      "category": "System",
+      "summary": "Lists the whitelisted commands compiled into the current firmware build.",
+      "maxRequestBytes": 64,
+      "maxResponseBytes": 384,
+      "requiresFs": false,
+      "exampleRequest": {
+        "t": "cmd",
+        "id": 2,
+        "c": "HELP"
+      },
+      "exampleResponse": {
+        "t": "res",
+        "id": 2,
+        "ok": true,
+        "d": {
+          "cmds": [
+            "PING",
+            "HELP",
+            "INFO",
+            "STATUS",
+            "VERSION",
+            "UPTIME",
+            "MEMORY",
+            "WIFI",
+            "STORAGE",
+            "FS_LIST",
+            "FS_READ",
+            "FS_WRITE",
+            "FS_DELETE",
+            "FS_RENAME",
+            "FS_MKDIR",
+            "RESTART"
+          ]
+        }
+      },
+      "validationRules": [
+        "Read-only; safe from Terminal app"
+      ],
+      "possibleErrors": [
+        "E_BAD_JSON"
+      ]
+    },
+    {
+      "name": "VERSION",
+      "category": "System",
+      "summary": "Returns firmware version, protocol version, and ESP8266 SDK version string.",
+      "maxRequestBytes": 64,
+      "maxResponseBytes": 192,
+      "requiresFs": false,
+      "exampleRequest": {
+        "t": "cmd",
+        "id": 3,
+        "c": "VERSION"
+      },
+      "exampleResponse": {
+        "t": "res",
+        "id": 3,
+        "ok": true,
+        "d": {
+          "fw": "ESP_OS_1.0",
+          "proto": "1.0",
+          "board": "NodeMCU_V3_ESP8266",
+          "sdk": "3.1.2"
+        }
+      },
+      "validationRules": [
+        "Used by Android ConnectionManager immediately after connect for compatibility check"
+      ],
+      "possibleErrors": [
+        "E_BAD_JSON"
+      ]
+    },
+    {
+      "name": "INFO",
+      "category": "System",
+      "summary": "Returns static hardware identity details (chip ID, CPU MHz, flash size, reset reason).",
+      "maxRequestBytes": 64,
+      "maxResponseBytes": 256,
+      "requiresFs": false,
+      "exampleRequest": {
+        "t": "cmd",
+        "id": 4,
+        "c": "INFO"
+      },
+      "exampleResponse": {
+        "t": "res",
+        "id": 4,
+        "ok": true,
+        "d": {
+          "chip": "0x00A1B2C3",
+          "mhz": 80,
+          "flash_kb": 4096,
+          "reset": "Power on",
+          "fs_ready": true
+        }
+      },
+      "validationRules": [
+        "No flash writes; reads directly from ESP API"
+      ],
+      "possibleErrors": [
+        "E_BAD_JSON"
+      ]
+    },
+    {
+      "name": "STATUS",
+      "category": "System",
+      "summary": "Compact snapshot used by the System Monitor and taskbar indicator.",
+      "maxRequestBytes": 64,
+      "maxResponseBytes": 256,
+      "requiresFs": false,
+      "exampleRequest": {
+        "t": "cmd",
+        "id": 5,
+        "c": "STATUS"
+      },
+      "exampleResponse": {
+        "t": "res",
+        "id": 5,
+        "ok": true,
+        "d": {
+          "fw": "ESP_OS_1.0",
+          "up": 420,
+          "heap": 36480,
+          "frag": 8,
+          "clients": 1,
+          "fs": true,
+          "via": "usb"
+        }
+      },
+      "validationRules": [
+        "Avoid polling faster than once per 2 seconds to keep Wi-Fi and UART smooth"
+      ],
+      "possibleErrors": [
+        "E_BAD_JSON",
+        "E_LOW_MEMORY"
+      ]
+    },
+    {
+      "name": "UPTIME",
+      "category": "System",
+      "summary": "Reports seconds elapsed since last boot using millis() rollover tracking.",
+      "maxRequestBytes": 64,
+      "maxResponseBytes": 128,
+      "requiresFs": false,
+      "exampleRequest": {
+        "t": "cmd",
+        "id": 6,
+        "c": "UPTIME"
+      },
+      "exampleResponse": {
+        "t": "res",
+        "id": 6,
+        "ok": true,
+        "d": {
+          "up": 420
+        }
+      },
+      "validationRules": [
+        "Tracks 32-bit millis() wraparound internally so uptime stays accurate past 49 days"
+      ],
+      "possibleErrors": [
+        "E_BAD_JSON"
+      ]
+    },
+    {
+      "name": "MEMORY",
+      "category": "System",
+      "summary": "Reports real-time ESP8266 heap telemetry for memory diagnostics.",
+      "maxRequestBytes": 64,
+      "maxResponseBytes": 192,
+      "requiresFs": false,
+      "exampleRequest": {
+        "t": "cmd",
+        "id": 7,
+        "c": "MEMORY"
+      },
+      "exampleResponse": {
+        "t": "res",
+        "id": 7,
+        "ok": true,
+        "d": {
+          "heap": 36480,
+          "max_blk": 33280,
+          "frag": 8,
+          "min_heap": 28120
+        }
+      },
+      "validationRules": [
+        "Reads ESP.getFreeHeap(), getMaxFreeBlockSize(), getHeapFragmentation()"
+      ],
+      "possibleErrors": [
+        "E_BAD_JSON"
+      ]
+    },
+    {
+      "name": "WIFI",
+      "category": "Network",
+      "summary": "Returns SoftAP SSID, local IP, TCP port, channel, connected stations, and link RSSI when available.",
+      "maxRequestBytes": 64,
+      "maxResponseBytes": 256,
+      "requiresFs": false,
+      "exampleRequest": {
+        "t": "cmd",
+        "id": 8,
+        "c": "WIFI"
+      },
+      "exampleResponse": {
+        "t": "res",
+        "id": 8,
+        "ok": true,
+        "d": {
+          "mode": "AP",
+          "ssid": "ESP_OS_8266",
+          "ip": "192.168.4.1",
+          "port": 5000,
+          "ch": 6,
+          "sta": 1,
+          "tcp": 1
+        }
+      },
+      "validationRules": [
+        "Never returns the plaintext Wi-Fi password over the wire"
+      ],
+      "possibleErrors": [
+        "E_BAD_JSON"
+      ]
+    },
+    {
+      "name": "STORAGE",
+      "category": "Storage",
+      "summary": "Reports LittleFS partition capacity, used bytes, free bytes, and max file limit.",
+      "maxRequestBytes": 64,
+      "maxResponseBytes": 192,
+      "requiresFs": true,
+      "exampleRequest": {
+        "t": "cmd",
+        "id": 9,
+        "c": "STORAGE"
+      },
+      "exampleResponse": {
+        "t": "res",
+        "id": 9,
+        "ok": true,
+        "d": {
+          "fs": "LittleFS",
+          "ready": true,
+          "total": 1024000,
+          "used": 16384,
+          "free": 1007616,
+          "max_file": 32768
+        }
+      },
+      "validationRules": [
+        "Uses FSInfo struct directly; no recursive walk"
+      ],
+      "possibleErrors": [
+        "E_FS_UNAVAILABLE"
+      ]
+    },
+    {
+      "name": "FS_LIST",
+      "category": "Storage",
+      "summary": "Lists directory entries in pages of up to 6 entries so each frame stays under 512 bytes.",
+      "maxRequestBytes": 128,
+      "maxResponseBytes": 480,
+      "requiresFs": true,
+      "exampleRequest": {
+        "t": "cmd",
+        "id": 10,
+        "c": "FS_LIST",
+        "p": {
+          "path": "/data/notes",
+          "off": 0,
+          "lim": 5
+        }
+      },
+      "exampleResponse": {
+        "t": "res",
+        "id": 10,
+        "ok": true,
+        "d": {
+          "path": "/data/notes",
+          "off": 0,
+          "more": false,
+          "items": [
+            {
+              "n": "welcome.txt",
+              "s": 42,
+              "d": false
+            }
+          ]
+        }
+      },
+      "validationRules": [
+        "path must start with /system, /data, or /logs",
+        "lim clamped to 1..6",
+        "Rejects \"..\" segments"
+      ],
+      "possibleErrors": [
+        "E_PATH_DENIED",
+        "E_NOT_FOUND",
+        "E_FS_UNAVAILABLE",
+        "E_INVALID_PARAM"
+      ]
+    },
+    {
+      "name": "FS_READ",
+      "category": "Storage",
+      "summary": "Reads one chunk of a LittleFS file (up to 240 raw bytes, Base64-encoded inside JSON).",
+      "maxRequestBytes": 160,
+      "maxResponseBytes": 480,
+      "requiresFs": true,
+      "exampleRequest": {
+        "t": "cmd",
+        "id": 11,
+        "c": "FS_READ",
+        "p": {
+          "path": "/system/version.txt",
+          "off": 0,
+          "len": 180
+        }
+      },
+      "exampleResponse": {
+        "t": "res",
+        "id": 11,
+        "ok": true,
+        "d": {
+          "off": 0,
+          "size": 10,
+          "eof": true,
+          "b64": "RVNQX09TXzEuMA=="
+        }
+      },
+      "validationRules": [
+        "len clamped to 1..240 bytes so Base64 (<= 320 chars) + envelope stays < 512 B",
+        "Rejects directory paths"
+      ],
+      "possibleErrors": [
+        "E_PATH_DENIED",
+        "E_NOT_FOUND",
+        "E_FS_UNAVAILABLE",
+        "E_IO",
+        "E_INVALID_PARAM"
+      ]
+    },
+    {
+      "name": "FS_WRITE",
+      "category": "Storage",
+      "summary": "Writes one chunk (up to 240 raw bytes, Base64) to a file; mode \"w\" truncates, \"a\" appends.",
+      "maxRequestBytes": 496,
+      "maxResponseBytes": 160,
+      "requiresFs": true,
+      "exampleRequest": {
+        "t": "cmd",
+        "id": 12,
+        "c": "FS_WRITE",
+        "p": {
+          "path": "/data/notes/log.txt",
+          "m": "w",
+          "b64": "SGVsbG8gRVNQIE9T"
+        }
+      },
+      "exampleResponse": {
+        "t": "res",
+        "id": 12,
+        "ok": true,
+        "d": {
+          "path": "/data/notes/log.txt",
+          "wrote": 12,
+          "size": 12
+        }
+      },
+      "validationRules": [
+        "Base64 payload max 320 chars (240 raw bytes)",
+        "Rejects writes that push file size past 32768 bytes",
+        "Blocks overwriting /system/version.txt",
+        "m must be \"w\" or \"a\""
+      ],
+      "possibleErrors": [
+        "E_FRAME_TOO_LARGE",
+        "E_PATH_DENIED",
+        "E_STORAGE_FULL",
+        "E_FS_UNAVAILABLE",
+        "E_IO",
+        "E_INVALID_PARAM"
+      ]
+    },
+    {
+      "name": "FS_DELETE",
+      "category": "Storage",
+      "summary": "Deletes a file or empty directory inside permitted roots.",
+      "maxRequestBytes": 128,
+      "maxResponseBytes": 128,
+      "requiresFs": true,
+      "exampleRequest": {
+        "t": "cmd",
+        "id": 13,
+        "c": "FS_DELETE",
+        "p": {
+          "path": "/data/notes/old.txt"
+        }
+      },
+      "exampleResponse": {
+        "t": "res",
+        "id": 13,
+        "ok": true,
+        "d": {
+          "deleted": true
+        }
+      },
+      "validationRules": [
+        "Protected paths (/system, /system/version.txt, /data, /logs) cannot be deleted"
+      ],
+      "possibleErrors": [
+        "E_PATH_DENIED",
+        "E_NOT_FOUND",
+        "E_FS_UNAVAILABLE",
+        "E_IO"
+      ]
+    },
+    {
+      "name": "FS_RENAME",
+      "category": "Storage",
+      "summary": "Renames or moves a file within permitted LittleFS roots.",
+      "maxRequestBytes": 192,
+      "maxResponseBytes": 128,
+      "requiresFs": true,
+      "exampleRequest": {
+        "t": "cmd",
+        "id": 14,
+        "c": "FS_RENAME",
+        "p": {
+          "from": "/data/notes/a.txt",
+          "to": "/data/notes/b.txt"
+        }
+      },
+      "exampleResponse": {
+        "t": "res",
+        "id": 14,
+        "ok": true,
+        "d": {
+          "renamed": true
+        }
+      },
+      "validationRules": [
+        "Both from and to must pass root and traversal validation",
+        "Protected /system files blocked"
+      ],
+      "possibleErrors": [
+        "E_PATH_DENIED",
+        "E_NOT_FOUND",
+        "E_FS_UNAVAILABLE",
+        "E_IO"
+      ]
+    },
+    {
+      "name": "FS_MKDIR",
+      "category": "Storage",
+      "summary": "Creates a subdirectory inside /data or /logs.",
+      "maxRequestBytes": 128,
+      "maxResponseBytes": 128,
+      "requiresFs": true,
+      "exampleRequest": {
+        "t": "cmd",
+        "id": 15,
+        "c": "FS_MKDIR",
+        "p": {
+          "path": "/data/files/proj1"
+        }
+      },
+      "exampleResponse": {
+        "t": "res",
+        "id": 15,
+        "ok": true,
+        "d": {
+          "created": true
+        }
+      },
+      "validationRules": [
+        "Max path length 63 chars",
+        "Only allowed under /data or /logs"
+      ],
+      "possibleErrors": [
+        "E_PATH_DENIED",
+        "E_FS_UNAVAILABLE",
+        "E_STORAGE_FULL",
+        "E_IO"
+      ]
+    },
+    {
+      "name": "RESTART",
+      "category": "Control",
+      "summary": "Acknowledges reboot request, flushes UART/TCP TX buffer, and triggers safe ESP.restart() after 250 ms.",
+      "maxRequestBytes": 64,
+      "maxResponseBytes": 128,
+      "requiresFs": false,
+      "exampleRequest": {
+        "t": "cmd",
+        "id": 16,
+        "c": "RESTART"
+      },
+      "exampleResponse": {
+        "t": "res",
+        "id": 16,
+        "ok": true,
+        "d": {
+          "restarting": true,
+          "delay_ms": 250
+        }
+      },
+      "validationRules": [
+        "Never calls ESP.restart() before flushing the acknowledgement frame",
+        "Android marks session disconnected immediately after"
+      ],
+      "possibleErrors": [
+        "E_BUSY"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.EspOs" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">@color/esp_canvas</item>
+        <item name="android:colorBackground">@color/esp_canvas</item>
+        <item name="android:statusBarColor">@color/esp_canvas</item>
+        <item name="android:navigationBarColor">@color/esp_surface</item>
+        <item name="android:textColorPrimary">@color/esp_text_primary</item>
+        <item name="android:textColorSecondary">@color/esp_text_secondary</item>
+    </style>
+</resources>
