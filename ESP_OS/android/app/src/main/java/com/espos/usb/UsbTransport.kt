@@ -65,8 +65,8 @@ class UsbTransport(
 
         port.open(connection)
         port.setParameters(baudRate, 8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE)
-        port.dtr = false
-        port.rts = false
+        try { port.setDTR(false) } catch (_: UnsupportedOperationException) {}
+        try { port.setRTS(false) } catch (_: UnsupportedOperationException) {}
 
         serialPort = port
         lineCallback = onLine
